@@ -1,5 +1,9 @@
 # Шпаргалка по ML · от CSV до Streamlit
 
+**[Что выбрать в моей задаче? Открыть карту решений](DECISIONS.md)**
+
+[Нет меток в test](DECISIONS.md#external) · [Как делить данные](DECISIONS.md#split) · [Где утечка](DECISIONS.md#leak) · [Редкий класс](DECISIONS.md#imbalance) · [Optuna](#optuna) · [Что делать с результатом](DECISIONS.md#results)
+
 **[Открыть готовые ячейки Jupyter](Cheatsheet.ipynb)** · [Скачать .ipynb](https://raw.githubusercontent.com/terracodum/ml-demo-cheatsheet/main/Cheatsheet.ipynb) · [Модели и гиперпараметры](MODELS.md) · [Код приложения](app.py) · [Найти ошибку](#ошибки)
 
 | Что нужно прямо сейчас | Куда нажать |
@@ -18,7 +22,7 @@
 | Вместо класса дали число | [Регрессия с MAE, RMSE и R²](MODELS.md#регрессия) |
 | Зависло, нет библиотеки, упал predict | [Ошибки и быстрые проверки](#ошибки) · [Окружение](#окружение) |
 
-**Как пользоваться.** Для первого запуска пройди ячейки **А1–А3 → В1–В5 → С1**. В А1 подставь папку, разделитель, ID, цель, класс для исключения и способ разделения. Для новых данных проверь флаг удаления копий. В В2 можно включить свои формулы. Остальные разделы открывай по необходимости. Через Ctrl+F или ⌘F ищи имя функции или текст ошибки.
+**Как пользоваться.** Для первого запуска пройди ячейки **А1–А3 → В1–В5 → С1**. В А1 выбери `SEARCH` и подставь папку, разделитель, ID, цель, класс для исключения и способ разделения. Для новых данных проверь флаг удаления копий. В В2 можно включить свои формулы. Остальные разделы открывай по необходимости. Через Ctrl+F или ⌘F ищи имя функции или текст ошибки.
 
 **Что хранить рядом.** Для обычного прогноза нужны [app.py](app.py) и обученный `model.joblib`. Если включил свои формулы, добавь [features.py](features.py). Для тренировки есть [задание и данные](practice/README.md). Пустой [Report.ipynb](practice/work/Report.ipynb) предназначен для своего решения.
 
@@ -28,7 +32,7 @@
 
 ### А1. Загрузить таблицу и метки
 
-По умолчанию используются CSV из `practice/data`. Если файлы рядом с ноутбуком, укажи `ROOT = Path(".")`. Если таргет уже внутри таблицы, поставь `LABELS = None`. Для независимых объектов поставь `GROUPED = False`. При отсутствии идентификатора задай `ID = None`.
+По умолчанию используются CSV из `practice/data`. Если файлы рядом с ноутбуком, укажи `ROOT = Path(".")`. Если таргет уже внутри таблицы, поставь `LABELS = None`. Если сомневаешься в постановке, открой [примеры входных данных](DECISIONS.md#input). Для независимых объектов поставь `GROUPED = False`. При отсутствии идентификатора задай `ID = None`.
 
 ```python
 from pathlib import Path
@@ -46,6 +50,8 @@ EXCLUDE = "WALKING_UPSTAIRS"  # None, если все классы нужны
 GROUPED = True
 DROP_COPIES = True  # В тренировочные данные специально добавили копии.
 SEED, N_FOLDS = 42, 3
+SEARCH = "grid"  # "grid" или "optuna"
+TRIALS = 5  # Попыток Optuna на каждую из трёх моделей
 
 raw = pd.read_csv(ROOT / FILE, sep=SEP, dtype={ID: "string"} if ID else None)
 data = raw.copy()
@@ -102,6 +108,8 @@ if repeated.any():
 <a name="разбиение"></a>
 
 ### А3. Отложить test и подготовить одинаковые фолды для моделей
+
+Для независимых строк выбери `GROUPED = False`, для новых участников — `True`. Для [временных меток и будущего](DECISIONS.md#time), [фиксированной выборки](DECISIONS.md#fixed) и [test без ответов](DECISIONS.md#external) следуй отдельным веткам.
 
 ```python
 from sklearn.model_selection import (
@@ -195,6 +203,8 @@ if usable.shape[1]:
 
 ### В2. Собрать Pipeline
 
+[Как распределить числа, категории, даты и текст по веткам](DECISIONS.md#types) · [Что можно делать до разбиения](DECISIONS.md#leak)
+
 ```python
 from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.impute import SimpleImputer
@@ -250,6 +260,55 @@ val_pred = baseline.predict(X_train.iloc[val_idx])
 print("Проверка на первом фолде", f1_score(y_train.iloc[val_idx], val_pred, average="macro"))
 ```
 
+<a name="optuna"></a>
+
+**Как выбрать подбор.** В А1 оставь `SEARCH = "grid"` для короткой сетки. Если требуют Optuna или хочешь искать по диапазонам, поставь `SEARCH = "optuna"` и выбери число попыток `TRIALS` на каждую модель. Установить пакет можно через `%pip install optuna` в отдельной ячейке, если окружение позволяет. [Решения по времени, метрике и CV](DECISIONS.md#tuning)
+
+```python
+from sklearn.base import clone
+from sklearn.model_selection import cross_validate
+
+def optuna_search(estimator):
+    """Подобрать параметры одной модели на тех же фолдах, что и у конкурентов."""
+    import optuna
+
+    def objective(trial):
+        if isinstance(estimator, LogisticRegression):
+            key = "alpha" if "alpha" in estimator.get_params() else "C"
+            trial.suggest_float("model__" + key, 0.01, 10.0, log=True)
+            trial.suggest_categorical("model__class_weight", [None, "balanced"])
+        elif isinstance(estimator, RandomForestClassifier):
+            trial.suggest_int("model__max_depth", 4, 20)
+            trial.suggest_int("model__min_samples_leaf", 1, 10)
+        elif isinstance(estimator, HistGradientBoostingClassifier):
+            trial.suggest_float("model__learning_rate", 0.03, 0.2, log=True)
+            trial.suggest_int("model__max_leaf_nodes", 7, 31)
+        else:
+            raise ValueError("Добавь диапазоны для этой модели в objective")
+
+        pipe = make_model(clone(estimator)).set_params(**trial.params)
+        scores = cross_validate(
+            pipe, X_train, y_train, cv=folds, scoring=SCORING,
+            return_train_score=True, error_score="raise", n_jobs=1,
+        )
+        trial.set_user_attr("train", float(scores["train_score"].mean()))
+        trial.set_user_attr("std", float(scores["test_score"].std()))
+        return float(scores["test_score"].mean())
+
+    sampler = optuna.samplers.TPESampler(seed=SEED, n_startup_trials=3)
+    study = optuna.create_study(direction="maximize", sampler=sampler)
+    study.optimize(objective, n_trials=TRIALS)
+    trial = study.best_trial
+    fitted = make_model(clone(estimator)).set_params(**trial.params)
+    fitted.fit(X_train, y_train)
+    return fitted, {
+        "train": trial.user_attrs["train"], "CV": trial.value,
+        "std CV": trial.user_attrs["std"], "параметры": trial.params,
+    }
+```
+
+**Общий запуск.** Основная метрика задаётся в `SCORING`. Словарь `fitted_models` хранит уже обученные пайплайны. Обе ветки создают одинаковую таблицу и переменную `best` для В4–С1.
+
 ```python
 SCORING = "f1_macro"
 candidates = [
@@ -259,38 +318,46 @@ candidates = [
     (HistGradientBoostingClassifier(random_state=SEED, early_stopping=False),
      {"model__max_leaf_nodes": [15, 31]}),
 ]
-searches, rows = {}, []
+assert SEARCH in {"grid", "optuna"}
+fitted_models, rows = {}, []
 for estimator, grid in candidates:
     name = type(estimator).__name__
-    search = GridSearchCV(
-        estimator=make_model(estimator), param_grid=grid,
-        scoring=SCORING, cv=folds, refit=True, return_train_score=True,
-        n_jobs=1, error_score="raise",
-    )
-    search.fit(X_train, y_train)
-    searches[name] = search
-    idx = search.best_index_
-    rows.append({
-        "модель": name,
-        "train": search.cv_results_["mean_train_score"][idx],
-        "CV": search.best_score_,
-        "std CV": search.cv_results_["std_test_score"][idx],
-        "параметры": search.best_params_,
-    })
-    print(name, round(search.best_score_, 4), search.best_params_)
+    if SEARCH == "optuna":
+        fitted, summary = optuna_search(estimator)
+    else:
+        search = GridSearchCV(
+            make_model(estimator), grid, scoring=SCORING, cv=folds,
+            refit=True, return_train_score=True, n_jobs=1, error_score="raise",
+        )
+        search.fit(X_train, y_train)
+        idx = search.best_index_
+        fitted = search.best_estimator_
+        summary = {
+            "train": search.cv_results_["mean_train_score"][idx],
+            "CV": search.best_score_,
+            "std CV": search.cv_results_["std_test_score"][idx],
+            "параметры": search.best_params_,
+        }
+    fitted_models[name] = fitted
+    rows.append({"модель": name, **summary})
+    print(name, round(summary["CV"], 4), summary["параметры"])
 
 results = pd.DataFrame(rows).sort_values("CV", ascending=False)
 display(results)
 winner = results.iloc[0]["модель"]
-best = searches[winner].best_estimator_
+best = fitted_models[winner]
 print("Выбрана по CV", winner)
 ```
 
-Два варианта × три модели × три фолда дают 18 обучений, плюс по одному переобучению каждой лучшей конфигурации на всём train. `refit=True` делает это сам. `best_score_` — средняя валидационная оценка, `best_params_` — победившие параметры, `best_estimator_` — готовый пайплайн. Сильный разрыв между train и CV указывает на возможное переобучение. Большой разброс CV — повод посмотреть размеры и состав фолдов.
+В режиме `grid` два варианта × три модели × три фолда дают 18 обучений. В режиме `optuna` при пяти попытках будет 45 обучений. В обоих случаях добавляются ещё три обучения лучших конфигураций на всём train. У GridSearchCV это делает `refit=True`, у Optuna — вызов `fitted.fit` после поиска. Внутренний `test_score` из `cross_validate` относится к валидационной части train. Отложенный test используется в В4.
+
+Сильный разрыв между train и CV указывает на возможное переобучение. Большой разброс CV — повод посмотреть размеры и состав фолдов. [Как интерпретировать результаты и что менять](DECISIONS.md#results)
 
 <a name="метрики-на-test"></a>
 
 ### В4. Оценить отложенную выборку
+
+[Как выбрать метрику и положительный класс](DECISIONS.md#metric) · [Если нужно подбирать порог](DECISIONS.md#threshold)
 
 Если по заданию нужна таблица тестовых оценок всех моделей, оставь цикл. Победитель зафиксирован в В3 до просмотра test.
 
@@ -301,8 +368,8 @@ from sklearn.metrics import (
 )
 
 test_rows = []
-for name, search in searches.items():
-    predicted = search.predict(X_test)
+for name, fitted in fitted_models.items():
+    predicted = fitted.predict(X_test)
     test_rows.append({
         "модель": name,
         "accuracy": accuracy_score(y_test, predicted),
@@ -345,6 +412,8 @@ print("Macro ROC AUC OvR", np.mean(list(auc_by_class.values())))
 <a name="инференс"></a>
 
 ### С1. Сохранить пайплайн, проверить на одной строке и сделать CSV для дашборда
+
+[Класс, вероятность или один ответ на пользователя](DECISIONS.md#output) · [Когда переобучать на всех данных](DECISIONS.md#refit)
 
 ```python
 joblib.dump(best, "model.joblib")
