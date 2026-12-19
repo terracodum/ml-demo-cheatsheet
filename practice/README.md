@@ -4,7 +4,7 @@
 
 Данные — [UCI Human Activity Recognition Using Smartphones](https://archive.ics.uci.edu/dataset/240/human+activity+recognition+using+smartphones), 30 участников и шесть видов активности. Каждая строка описывает окно сигнала, а столбцы — рассчитанные средние и стандартные отклонения ускорения и угловой скорости. Оригинальный набор опубликован под [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Авторы — Davide Anguita, Alessandro Ghio, Luca Oneto, Xavier Parra и Jorge L. Reyes-Ortiz.
 
-Готовые файлы лежат в репозитории: [data.csv](data/data.csv) и [labels.csv](data/labels.csv). Если нужно заново их собрать, запусти из корня репозитория после [установки зависимостей](../README.md#в-связи-модели-и-метрики):
+Готовые файлы лежат в репозитории: [data.csv](data/data.csv) и [labels.csv](data/labels.csv). Если нужно заново их собрать, запусти из корня репозитория после [установки зависимостей](../README.md#окружение):
 
 ```bash
 python practice/prepare_data.py

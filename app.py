@@ -4,7 +4,8 @@ import joblib
 import pandas as pd
 import streamlit as st
 
-MODEL_PATH = Path("model.joblib")
+MODEL_PATH = Path(__file__).with_name("model.joblib")
+ID = "subj_id"
 
 
 @st.cache_resource
@@ -30,7 +31,7 @@ if page == "О данных и модели":
         st.write("Классы: " + ", ".join(map(str, model.classes_)))
     st.stop()
 
-uploaded = st.file_uploader("CSV с subj_id и признаками", type=["csv"])
+uploaded = st.file_uploader(f"CSV с {ID} и признаками", type=["csv"])
 separator = st.selectbox("Разделитель", [",", "$", ";"])
 if not MODEL_PATH.is_file():
     st.info("Сначала обучи модель командой python train.py <CSV>.")
@@ -40,27 +41,27 @@ if uploaded is None:
 
 model = load_model(MODEL_PATH, MODEL_PATH.stat().st_mtime_ns)
 try:
-    data = pd.read_csv(uploaded, sep=separator, dtype={"subj_id": "string"})
+    data = pd.read_csv(uploaded, sep=separator, dtype={ID: "string"})
 except (UnicodeDecodeError, pd.errors.ParserError, pd.errors.EmptyDataError) as error:
     st.error(f"Не удалось прочитать CSV: {error}")
     st.stop()
 
 features = model.feature_names_in_.tolist()
-missing = [column for column in ["subj_id", *features] if column not in data.columns]
+missing = [column for column in [ID, *features] if column not in data.columns]
 if missing:
     st.error("Отсутствуют столбцы: " + ", ".join(missing))
     st.stop()
-if data.empty or data["subj_id"].isna().any():
-    st.error("Нужна хотя бы одна строка, и в каждой строке должен быть subj_id.")
+if data.empty or data[ID].isna().any():
+    st.error(f"Нужна хотя бы одна строка, и в каждой строке должен быть {ID}.")
     st.stop()
 
 try:
     predictions = model.predict(data[features])
-except ValueError as error:
+except (ValueError, TypeError) as error:
     st.error(f"Проверь данные в CSV: {error}")
     st.stop()
 
-result = pd.DataFrame({"subj_id": data["subj_id"], "predict": predictions})
+result = pd.DataFrame({ID: data[ID], "predict": predictions})
 st.dataframe(result.head(20))
 st.download_button(
     "Скачать прогноз",
