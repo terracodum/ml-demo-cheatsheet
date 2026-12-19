@@ -4,5 +4,3 @@ __pycache__/
 .ipynb_checkpoints/
 /model.joblib
 /roc.png
-/practice/data/
-/practice/work/

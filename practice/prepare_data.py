@@ -71,8 +71,8 @@ def main():
         (args.output / "data.csv").open("w", newline="", encoding="utf-8") as data_file,
         (args.output / "labels.csv").open("w", newline="", encoding="utf-8") as labels_file,
     ):
-        data_writer = csv.writer(data_file, delimiter="$")
-        labels_writer = csv.writer(labels_file)
+        data_writer = csv.writer(data_file, delimiter="$", lineterminator="\n")
+        labels_writer = csv.writer(labels_file, lineterminator="\n")
         data_writer.writerow(["subj_id", *FEATURES])
         labels_writer.writerow(["activity"])
         for values, label in records:
